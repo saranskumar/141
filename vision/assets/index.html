@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>141 Vision</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>141 Vision</h1>
+        <p>Arduino UNO Q object detection</p>
+      </div>
+      <button id="camera" type="button">Start camera</button>
+    </header>
+    <p id="status" role="status">Camera off</p>
+    <div class="layout">
+      <section aria-labelledby="output-title">
+        <h2 id="output-title">Detection feed</h2>
+        <canvas id="output" width="640" height="480" aria-label="Most recent analyzed frame with bounding boxes"></canvas>
+      </section>
+      <aside>
+        <h2>Live camera</h2>
+        <video id="preview" autoplay muted playsinline aria-label="Live camera preview"></video>
+        <dl>
+          <div><dt>Detection FPS</dt><dd id="fps">—</dd></div>
+          <div><dt>Inference time</dt><dd id="latency">—</dd></div>
+        </dl>
+        <h2>Objects</h2>
+        <ul id="detections"><li>Start the camera to detect objects.</li></ul>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

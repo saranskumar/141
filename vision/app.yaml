@@ -1,0 +1,5 @@
+name: 141 Vision
+description: Laptop webcam object detection on Arduino UNO Q
+bricks:
+  - arduino:web_ui
+  - arduino:object_detection
