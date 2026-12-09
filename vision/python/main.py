@@ -9,12 +9,17 @@ from fastapi import HTTPException, Request
 from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
+from audio import AudioService
+from context import VisionContext
+
 
 MAX_FRAME_BYTES = 256 * 1024
 MAX_FRAME_EDGE = 640
 detector = ObjectDetection()
 inference_lock = Lock()
 ui = WebUI()
+vision = VisionContext()
+audio = AudioService(vision)
 
 
 def detect(frame: bytearray) -> dict:
@@ -35,6 +40,8 @@ def detect(frame: bytearray) -> dict:
         start = perf_counter()
         results = detector.detect(bytes(frame), image_type="jpeg", confidence=0.5)
         inference_ms = round((perf_counter() - start) * 1000)
+        if results is not None:
+            vision.update(results["detection"], width)
     finally:
         inference_lock.release()
 
@@ -60,4 +67,5 @@ async def detect_frame(request: Request) -> dict:
 
 
 ui.expose_api("POST", "/api/detect", detect_frame)
+ui.app.add_api_websocket_route("/ws/audio", audio.connect)
 App.run()

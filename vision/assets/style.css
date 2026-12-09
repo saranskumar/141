@@ -25,6 +25,7 @@ button {
   cursor: pointer;
 }
 button:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+button:disabled { opacity: .55; cursor: default; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 17rem); gap: 1.5rem; }
 canvas, video { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #080c0a; border-radius: .5rem; }
 dl { display: grid; gap: .35rem; margin: 1rem 0 1.5rem; font-variant-numeric: tabular-nums; }
@@ -34,8 +35,31 @@ ul { margin: 0; padding: 0; list-style: none; }
 li { padding: .45rem 0; border-top: 1px solid #35413a; }
 li span:first-child { text-transform: capitalize; }
 
+.audio { border-top: 1px solid #35413a; padding-top: 1.5rem; margin-top: 2rem; }
+.audio h2 { font-size: 1.4rem; }
+.audio h3 { font-size: .9rem; margin-bottom: .25rem; }
+.audio p { margin-top: 0; overflow-wrap: anywhere; }
+.audio-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+.speech-input, .audio-controls, .audio-settings { display: flex; gap: .5rem; margin-top: .5rem; flex-wrap: wrap; }
+.speech-input input { flex: 1 1 12rem; min-width: 0; }
+.audio input:not([type="checkbox"]) {
+  border: 1px solid #526459;
+  border-radius: .5rem;
+  padding: .6rem;
+  background: #080c0a;
+  color: inherit;
+  font: inherit;
+}
+.announcement { display: flex; align-items: center; gap: .4rem; margin: .9rem 0; }
+.audio-settings label { display: grid; gap: .3rem; flex: 1 1 7rem; }
+.audio-settings input { width: 100%; min-width: 0; }
+.audio-metrics { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .65rem 1.5rem; }
+#mic-status { margin-left: .45rem; color: #b2c3b8; }
+#mic-status[data-listening="true"] { color: #b9edca; font-weight: 700; }
+#mute[aria-pressed="true"] { background: #34493d; color: #edf2ee; }
+
 @media (max-width: 680px) {
   main { margin-block: 1.5rem; }
-  .layout { grid-template-columns: 1fr; }
+  .layout, .audio-layout { grid-template-columns: 1fr; }
   video { max-width: 20rem; }
 }

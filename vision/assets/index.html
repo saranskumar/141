@@ -6,6 +6,7 @@
   <title>141 Vision</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" type="module"></script>
+  <script src="/audio.js" type="module"></script>
 </head>
 <body>
   <main>
@@ -33,6 +34,46 @@
         <ul id="detections"><li>Start the camera to detect objects.</li></ul>
       </aside>
     </div>
+    <section class="audio" aria-labelledby="audio-title">
+      <h2 id="audio-title">Offline audio</h2>
+      <p id="audio-status" role="status">Audio disconnected</p>
+      <div class="audio-layout">
+        <div>
+          <button id="microphone" type="button">Start microphone</button>
+          <span id="mic-status" role="status">Microphone off</span>
+          <h3>Transcription</h3>
+          <p id="transcript">—</p>
+          <h3>Assistant response</h3>
+          <p id="response" aria-live="polite">—</p>
+        </div>
+        <div>
+          <form id="speech-form">
+            <label for="speech-text">Text to speak</label>
+            <div class="speech-input">
+              <input id="speech-text" required maxlength="240" value="Hello, I am 141">
+              <button type="submit">Speak</button>
+            </div>
+          </form>
+          <div class="audio-controls">
+            <button id="stop-speech" type="button">Stop</button>
+            <button id="mute" type="button" aria-pressed="false">Mute</button>
+            <button id="repeat" type="button">Repeat</button>
+          </div>
+          <label class="announcement"><input id="auto-announce" type="checkbox"> Announce detected objects</label>
+          <div class="audio-settings">
+            <label>Speed (wpm) <input id="speech-speed" type="number" min="100" max="260" value="160"></label>
+            <label>Volume (%) <input id="speech-volume" type="number" min="0" max="100" value="85"></label>
+            <label>Confidence (%) <input id="speech-confidence" type="number" min="50" max="95" value="60"></label>
+          </div>
+        </div>
+      </div>
+      <dl class="audio-metrics">
+        <div><dt>STT processing</dt><dd id="stt-ms">—</dd></div>
+        <div><dt>TTS generation</dt><dd id="tts-ms">—</dd></div>
+        <div><dt>UNO Q CPU</dt><dd id="cpu">—</dd></div>
+        <div><dt>UNO Q RAM</dt><dd id="ram">—</dd></div>
+      </dl>
+    </section>
   </main>
 </body>
 </html>
