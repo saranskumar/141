@@ -1,1 +1,2 @@
 cactus-compute==4.3.1
+pywhispercpp==1.5.1

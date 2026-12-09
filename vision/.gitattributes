@@ -1,2 +1,4 @@
 setup-audio.sh text eol=lf
 setup-cactus.sh text eol=lf
+setup-phone.sh text eol=lf
+setup-voice.sh text eol=lf

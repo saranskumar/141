@@ -1,0 +1,16 @@
+{
+  "communication": [
+    {"input": "Water... cold... please", "context": {}, "output": {"action": "propose", "message": "Could I have some cold water, please?", "requires_confirmation": true}},
+    {"input": "Need... help... walk", "context": {}, "output": {"action": "propose", "message": "Could you please help me walk?", "requires_confirmation": true}},
+    {"input": "No... don't... want food", "context": {}, "output": {"action": "propose", "message": "I don't want food.", "requires_confirmation": true}},
+    {"input": "Pain... there...", "context": {}, "output": {"action": "clarify", "message": "Where are you experiencing pain?", "requires_confirmation": false}},
+    {"input": "Help... need...", "context": {}, "output": {"action": "clarify", "message": "What do you need help with?", "requires_confirmation": false}},
+    {"input": "Need... drink...", "context": {"objects": [{"label": "bottle", "position": "left", "confidence": 0.94}]}, "output": {"action": "propose", "message": "Could I have some water from the bottle, please?", "requires_confirmation": true}},
+    {"input": "um... uh...", "context": {}, "output": {"action": "retry", "message": "Could you repeat that?", "requires_confirmation": false}},
+    {"input": "No, warm water", "context": {"previous_draft": "Could I have some cold water, please?"}, "output": {"action": "propose", "message": "Could I have some warm water, please?", "requires_confirmation": true}}
+  ],
+  "assistant": [
+    {"input": "What is in front of me?", "context": {"objects": [{"label": "bottle", "position": "center"}, {"label": "person", "position": "center"}]}, "output": "There is a bottle and a person in front of you."},
+    {"input": "How far away is it?", "context": {"distance_mm": 450, "distance_valid": true}, "output": "The distance sensor detects an obstacle about 45 centimetres away."}
+  ]
+}

@@ -11,9 +11,13 @@ from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 from audio import AudioService
-from assistant import Assistant, SensorContext
+from diagnostics import install as install_diagnostics
+from assistant import Assistant
 from cactus_runtime import CactusRuntime
 from context import VisionContext
+from qwen_runtime import QwenRuntime
+from safety import SensorContext
+from telegram_notifier import TelegramNotifier
 
 
 MAX_FRAME_BYTES = 256 * 1024
@@ -25,12 +29,17 @@ vision = VisionContext()
 runtime = CactusRuntime()
 sensors = SensorContext()
 assistant = Assistant(runtime, vision, sensors)
-audio = AudioService(vision, runtime, assistant, sensors)
+qwen = QwenRuntime()
+audio = AudioService(vision, runtime, assistant, sensors, qwen)
+telegram = TelegramNotifier(sensors=sensors, bridge=Bridge)
 
 try:
     sensors.register(Bridge)
+    telegram.register(Bridge)
 except (OSError, RuntimeError, ValueError) as error:
     logging.warning("Arduino Bridge sensor callbacks unavailable: %s", error)
+
+telegram.start()
 
 
 def detect(frame: bytearray) -> dict:
@@ -80,4 +89,5 @@ async def detect_frame(request: Request) -> dict:
 
 ui.expose_api("POST", "/api/detect", detect_frame)
 ui.app.add_api_websocket_route("/ws/audio", audio.connect)
+install_diagnostics(ui, audio, assistant, vision, sensors, qwen)
 App.run()

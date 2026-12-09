@@ -3,25 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>141 Vision</title>
+  <title>141 Assistive Companion</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" type="module"></script>
   <script src="/audio.js" type="module"></script>
+  <script src="/bluetooth.js" type="module"></script>
+  <script src="/workspace.js" type="module"></script>
 </head>
 <body>
+  <nav aria-label="Workspace" id="navigation">
+    <strong>141</strong>
+    <a href="#assistant">Assistant</a><a href="#communication">Communication</a>
+    <a href="#awareness">Awareness</a><a href="#diagnostics">Diagnostics</a>
+    <a href="#settings">Settings</a>
+    <button id="collapse" type="button">Collapse navigation</button>
+  </nav>
   <main>
     <header>
       <div>
-        <h1>141 Vision</h1>
-        <p>Arduino UNO Q object detection</p>
+        <h1 id="page-title">Assistant</h1>
+        <p>141 Assistive Companion · UNO Q</p>
       </div>
       <button id="camera" type="button">Start camera</button>
     </header>
     <p id="status" role="status">Camera off</p>
     <p id="safety-alert" role="alert" hidden></p>
-    <div class="layout">
+    <div id="camera-panel" class="layout">
       <section aria-labelledby="output-title">
-        <h2 id="output-title">Detection feed</h2>
+        <h2 id="output-title">Detection feed</h2><button id="expand-camera" type="button">Expand camera</button>
         <canvas id="output" width="640" height="480" aria-label="Most recent analyzed frame with bounding boxes"></canvas>
       </section>
       <aside>
@@ -36,29 +45,59 @@
       </aside>
     </div>
     <section class="audio" aria-labelledby="audio-title">
-      <h2 id="audio-title">Offline audio</h2>
+      <h2 id="audio-title">Conversation</h2>
+      <ol id="history" aria-label="Conversation history"></ol>
+      <button id="clear-history" type="button">Clear conversation</button>
       <p id="audio-status" role="status">Audio disconnected</p>
       <div class="audio-layout">
         <div>
-          <button id="microphone" type="button">Start microphone</button>
-          <span id="mic-status" role="status">Microphone off</span>
-          <h3>Transcription</h3>
+          <label for="app-mode" hidden>Mode</label>
+          <select id="app-mode" hidden>
+            <option value="assistant">Assistant (Voice Q&amp;A + Vision/OCR)</option>
+            <option value="communication">Communication (LYS Speech Reconstruction)</option>
+            <option value="awareness">Awareness (Continuous Object &amp; Safety)</option>
+          </select>
+          <div class="audio-controls">
+            <label for="quick-output-mode">Audio output</label>
+            <select id="quick-output-mode">
+              <option value="phone">Phone speaker</option>
+              <option value="bluetooth">Bluetooth earbuds (TWS)</option>
+              <option value="both">Both (Phone + TWS)</option>
+            </select>
+          </div>
+          <p id="routing-status" class="diag">Requested: phone · Active: phone</p>
+          <div class="audio-controls" id="voice-dock">
+            <button id="microphone" type="button">Start microphone</button>
+            <span id="mic-status" role="status">Microphone off</span>
+          </div>
+          <label class="announcement"><input id="auto-vad" type="checkbox"> Auto-detect end of speech (VAD)</label>
+          <h3>Raw transcription (Whisper Small.en Q5_1)</h3>
           <p id="transcript">—</p>
-          <h3>Assistant response</h3>
+          <p id="audio-diag" class="diag"></p>
+          <h3>Assistant / Clarification</h3>
           <p id="response" aria-live="polite">—</p>
+          <p id="clarification-box" role="status" hidden></p>
+          <label for="assistant-model">Reasoning engine</label>
+          <select id="assistant-model">
+            <option value="qwen">Qwen 3.5 0.8B (UNO Q LLM Brick)</option>
+            <option value="cactus">Cactus Fallback (Needle + Mirage)</option>
+          </select>
+          <label class="announcement"><input id="qwen-image" type="checkbox"> Use Mirage for the current camera frame</label>
           <form id="ask-form">
-            <label for="ask-text">Ask 141</label>
+            <label for="ask-text">Type or test input</label>
             <div class="speech-input">
-              <input id="ask-text" required maxlength="240" placeholder="Describe the scene">
-              <button type="submit">Ask</button>
+              <input id="ask-text" required maxlength="240" placeholder="Ask 141 or enter fragmented speech">
+              <button type="submit">Send</button>
             </div>
           </form>
+          <div id="quick-messages" hidden aria-label="Quick messages"></div>
           <div id="confirmation" hidden>
-            <h3>Speak this message?</h3>
-            <p id="draft" aria-live="polite"></p>
+            <h3>Confirm proposed speech?</h3>
+            <input id="draft" type="text" maxlength="240" aria-label="Edit proposed sentence before speaking">
             <div class="audio-controls">
-              <button id="confirm-speech" type="button">Confirm</button>
-              <button id="discard-speech" type="button">Discard</button>
+              <button id="confirm-speech" type="button">Confirm &amp; Speak</button>
+              <button id="regenerate-speech" type="button">Regenerate</button>
+              <button id="discard-speech" type="button">Reject</button>
             </div>
           </div>
           <details id="visual-details" hidden>
@@ -66,9 +105,11 @@
             <pre id="visual-json"></pre>
           </details>
         </div>
-        <div>
+        <div id="settings-panel">
+          <label>Appearance <select id="theme"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option><option value="contrast">High contrast</option></select></label>
+          <label>Text size <select id="text-size"><option value="100">Default</option><option value="115">Large</option><option value="130">Extra large</option></select></label>
           <form id="speech-form">
-            <label for="speech-text">Text to speak</label>
+            <label for="speech-text">Direct TTS (eSpeak NG)</label>
             <div class="speech-input">
               <input id="speech-text" required maxlength="240" value="Hello, I am 141">
               <button type="submit">Speak</button>
@@ -79,7 +120,7 @@
             <button id="mute" type="button" aria-pressed="false">Mute</button>
             <button id="repeat" type="button">Repeat</button>
           </div>
-          <label class="announcement"><input id="auto-announce" type="checkbox"> Announce detected objects</label>
+          <label class="announcement"><input id="auto-announce" type="checkbox"> Announce detected objects (Awareness mode)</label>
           <div class="audio-settings">
             <label>Speed (wpm) <input id="speech-speed" type="number" min="100" max="260" value="160"></label>
             <label>Volume (%) <input id="speech-volume" type="number" min="0" max="100" value="85"></label>
@@ -87,12 +128,96 @@
           </div>
         </div>
       </div>
-      <dl class="audio-metrics">
-        <div><dt>STT processing</dt><dd id="stt-ms">—</dd></div>
-        <div><dt>TTS generation</dt><dd id="tts-ms">—</dd></div>
+      <details id="performance"><summary>Performance metrics</summary><dl class="audio-metrics">
+        <div><dt>Inference mode</dt><dd id="local-status">Local on UNO Q (Offline)</dd></div>
+        <div><dt>Sensors (ToF / IMU)</dt><dd id="sensor-status">Checking…</dd></div>
+        <div><dt>STT (Whisper Small)</dt><dd id="stt-ms">—</dd></div>
+        <div><dt>LLM inference</dt><dd id="llm-total">—</dd></div>
+        <div><dt>Total response</dt><dd id="total-ms">—</dd></div>
+        <div><dt>Qwen TTFT / Speed</dt><dd id="llm-ttft">—</dd><dd id="llm-tps" hidden></dd></div>
+        <div><dt>TTS (eSpeak NG)</dt><dd id="tts-ms">—</dd></div>
         <div><dt>UNO Q CPU</dt><dd id="cpu">—</dd></div>
         <div><dt>UNO Q RAM</dt><dd id="ram">—</dd></div>
-      </dl>
+      </dl></details>
+      <details id="bt-settings"><summary>Audio &amp; Bluetooth Settings</summary>
+        <p id="bt-status-msg" role="status">Checking Bluetooth…</p>
+        <div class="audio-layout">
+          <div>
+            <label class="announcement"><input id="bt-power" type="checkbox"> Enable Bluetooth</label>
+            <label class="announcement"><input id="bt-auto-reconnect" type="checkbox" checked> Auto-reconnect preferred earbuds</label>
+            <div class="audio-controls">
+              <button id="bt-scan" type="button">Scan devices</button>
+              <button id="bt-test-sound" type="button">Test sound</button>
+              <span id="bt-conn-summary">—</span>
+            </div>
+            <h3>Bluetooth Devices</h3>
+            <ul id="bt-devices"><li>Loading…</li></ul>
+          </div>
+          <div>
+            <label for="bt-output-mode">Output destination</label>
+            <select id="bt-output-mode">
+              <option value="phone">Phone speaker</option>
+              <option value="bluetooth">Bluetooth earbuds (TWS)</option>
+              <option value="both">Both (Phone + TWS)</option>
+            </select>
+            <div class="audio-settings">
+              <label>Phone volume (%) <input id="bt-phone-vol" type="number" min="0" max="100" value="85"></label>
+              <label>Bluetooth volume (%) <input id="bt-vol" type="number" min="0" max="100" value="80"></label>
+            </div>
+            <label for="bt-fallback">When Bluetooth disconnects</label>
+            <select id="bt-fallback">
+              <option value="phone">Fall back to phone speaker</option>
+              <option value="wait">Wait for Bluetooth reconnection</option>
+              <option value="notify">Notify only (do not change output)</option>
+            </select>
+            <label class="announcement"><input id="bt-private-fallback" type="checkbox"> Allow private LYS speech fallback to phone</label>
+            <label class="announcement"><input id="bt-safety-fallback" type="checkbox" checked> Allow safety alerts fallback to phone</label>
+          </div>
+        </div>
+      </details>
+    </section>
+    <section id="awareness-panel" hidden>
+      <h2>Environment</h2><p id="sensor-summary">Waiting for UNO Q sensor status.</p>
+      <div class="audio-controls"><button data-query="Describe the scene">Describe surroundings</button><button data-query="Read visible text">Read visible text</button></div>
+      <form id="find-form"><label>Object to find <input id="find-object" maxlength="40" required></label> <button>Find object</button></form>
+    </section>
+    <section id="diagnostics-panel" hidden>
+      <h2>Independent tests</h2>
+      <article id="live-test-card">
+        <h3>Live system check</h3>
+        <p>Uses the current camera, live Edge Impulse inference, browser media permissions, WebSocket connection, and current UNO Q telemetry.</p>
+        <div class="audio-controls">
+          <button id="run-live" type="button">Run live test</button>
+          <button id="live-camera" type="button">Start camera</button>
+          <button id="live-mic" type="button">Start microphone</button>
+        </div>
+        <p id="live-status" role="status">Not tested</p>
+        <details><summary>Live test output</summary><pre id="live-output"></pre></details>
+      </article>
+      <div class="audio-controls"><button id="run-all">Run all tests</button><button id="export-report">Export JSON</button></div>
+      <p id="test-summary" role="status"></p><div id="tests"></div>
+      <article id="bt-diagnostics">
+        <h3>Bluetooth &amp; Audio Routing Diagnostics</h3>
+        <dl class="audio-metrics">
+          <div><dt>Bluetooth adapter</dt><dd id="diag-adapter">—</dd></div>
+          <div><dt>BlueZ service</dt><dd id="diag-bluez">—</dd></div>
+          <div><dt>Audio server</dt><dd id="diag-audio-srv">—</dd></div>
+          <div><dt>Audio sinks</dt><dd id="diag-sinks">—</dd></div>
+          <div><dt>Active BT profile</dt><dd id="diag-profile">—</dd></div>
+          <div><dt>BT playback latency</dt><dd id="diag-bt-lat">—</dd></div>
+          <div><dt>Playback error</dt><dd id="diag-bt-err">None</dd></div>
+        </dl>
+        <div class="audio-controls">
+          <button id="test-phone" type="button">Test Phone</button>
+          <button id="test-bt" type="button">Test Bluetooth</button>
+          <button id="test-both" type="button">Test Simultaneous</button>
+          <button id="test-reconnect" type="button">Test Reconnect</button>
+          <button id="test-fallback" type="button">Test Fallback</button>
+        </div>
+        <p id="bt-diag-result" role="status">—</p>
+        <h4>Connection Event History</h4>
+        <ul id="bt-events"></ul>
+      </article>
     </section>
   </main>
 </body>

@@ -1,0 +1,6 @@
+Mode: Clarification Follow-up.
+The user is answering a previous clarification question. Combine the prior fragment and this answer into a single clear first-person sentence without inventing details.
+Return ONLY valid JSON:
+{"action":"propose","message":"<sentence>","requires_confirmation":true}
+or if still ambiguous:
+{"action":"clarify","message":"<short question>","requires_confirmation":false}

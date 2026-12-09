@@ -23,6 +23,15 @@ The announcement toggle is off by default. Announcements use a 60% confidence th
 
 ## Local API
 
+The assistant selector offers the existing Cactus route and Qwen 3.5 0.8B Q4_0
+through Arduino's local LLM Brick. The Qwen Brick runs with a 2048-token context,
+64-token response cap, streaming output and thinking disabled. It remains loaded
+in the App Lab process for subsequent requests. The browser shows measured time
+to first token, generated tokens per second and total response time. The token
+count comes from the on-board llama.cpp tokenizer. Qwen's curated Q4_0 runner
+rejects image input without a vision projection file, so the camera option uses
+the existing local Mirage model. No cloud inference is used.
+
 | Interface | Request | Response |
 | --- | --- | --- |
 | `POST /api/detect` | Raw `image/jpeg` body, at most 256 KiB with a longest edge of 640 px | Frame dimensions, inference milliseconds, and class names, confidence percentages and `xyxy` pixel boxes |
@@ -35,3 +44,32 @@ Send `ask` with `text` to use the same assistant from typed input. The server ca
 ## Arduino Bridge sensor contract
 
 The App Lab Python process registers `report_141_distance_mm(millimeters)` and `report_141_motion(moving, possible_fall)` with Arduino Bridge. The tools report unavailable until firmware sends a recent reading. A reported possible fall or a measured distance below 300 mm produces a deterministic prototype alert. Neither Needle nor Mirage supplies these readings or decides whether to trigger an alert. The threshold is a demo setting and the sensor path requires hardware verification.
+
+## Workspace and independent diagnostics
+
+Use the Assistant, Communication, Awareness, Diagnostics and Settings tabs at
+`/#assistant`, `/#communication`, `/#awareness`, `/#diagnostics` and `/#settings`.
+The tabs share a single camera pipeline and audio WebSocket. The WebSocket
+reconnects after a disconnect. Use an audio control to enable browser playback.
+
+Diagnostics includes a Live system check. Start the camera and microphone from
+that panel, then run the check to exercise the current camera frame, Edge
+Impulse inference, browser media permissions, WebSocket state and UNO Q
+telemetry in one report. The result is marked unavailable when live camera input
+has not been started.
+
+Diagnostics reuses `POST /api/detect` for Edge Impulse. The local
+`GET /api/diagnostics/status` endpoint returns runtime and fresh sensor data.
+Use `POST /api/diagnostics/whisper` with mono 16 kHz PCM16 WAV. The remaining
+POST endpoints are `qwen` (JSON prompt and newline-delimited JSON stream),
+`lys` and `needle` (plain text), `mirage` and `ocr` (JPEG or recent camera
+frame), and `tts` (plain text, WAV response). LYS diagnostics return a draft
+without invoking speech. Run All runs the cards in sequence and exports actual
+results as JSON.
+
+Board smoke checks returned an Edge Impulse result for an uploaded JPEG, a
+streamed Qwen answer of 12 to an arithmetic prompt, a LYS proposal, and a
+generated TTS WAV. The offline Whisper file test was blocked by an active
+microphone session. ToF and IMU returned unavailable. MCU ping, sensor charts,
+recorded microphone diagnostics, full confirmation integration tests and
+physical Android browser verification remain pending.

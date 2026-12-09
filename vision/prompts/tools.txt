@@ -1,0 +1,8 @@
+Available tools (names only; use deterministic data in context when present):
+- get_objects: list visible objects and positions
+- describe_scene: analyze camera scene
+- locate_object: locate a named object
+- read_text: read visible print/signs via OCR
+- get_distance: read ToF obstacle distance (mm)
+- get_motion: read IMU motion status
+- get_fall_status: read IMU fall detection state

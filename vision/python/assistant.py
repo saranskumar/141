@@ -3,9 +3,10 @@ import re
 from dataclasses import dataclass
 from functools import cached_property
 from threading import Lock
-from time import monotonic
+from time import perf_counter
 
 from context import POSITIONS, answer, interpret
+from prompt_builder import parse_lys_json
 
 
 LOG = logging.getLogger(__name__)
@@ -15,6 +16,27 @@ PHRASES = {
     "help": "I need some help, please.",
     "restroom": "I need to use the restroom, please.",
 }
+
+
+def communication_draft(text, objects, previous):
+    cleaned = re.sub(r"^(?:(?:um|uh|erm)[,\s]+)+", "", text.strip(), flags=re.I).strip(" .,")
+    normalized = cleaned.casefold()
+    if normalized in {"another one", "same again", "same please"}:
+        return previous or ""
+    if re.fullmatch(r"(?:i )?(?:need|want|would like|can i have) (?:that|this)(?: one)?(?: please)?", normalized):
+        labels = {item.label for item in objects or []}
+        if len(labels) == 1:
+            return f"Could you pass me the {labels.pop()}, please?"
+        return ""
+    aliases = {"bathroom": "restroom", "toilet": "restroom", "drink of water": "water"}
+    short = normalized.removesuffix(" please")
+    if short in PHRASES or short in aliases:
+        return PHRASES[aliases.get(short, short)]
+    fragment = re.fullmatch(r"(?:i )?(need|want)\s+(.{1,130}?)\s*(?:,?\s+please)?", cleaned, flags=re.I)
+    if fragment:
+        verb = "need" if fragment[1].lower() == "need" else "would like"
+        return f"I {verb} {fragment[2].strip(' ,.!?')}, please."
+    return cleaned[:160]
 
 
 def tool(name, description, **arguments):
@@ -45,48 +67,9 @@ TOOLS = [
 class Response:
     text: str = ""
     confirmation: str = ""
+    clarification: str = ""
     vision: dict | None = None
-
-
-class SensorContext:
-    def __init__(self):
-        self.lock = Lock()
-        self.readings = {}
-        self.alerts = {}
-
-    def register(self, bridge):
-        bridge.provide("report_141_distance_mm", self.distance)
-        bridge.provide("report_141_motion", self.motion)
-
-    def distance(self, millimeters):
-        if type(millimeters) is int and 0 < millimeters <= 10000:
-            self.update("distance", millimeters, millimeters < 300)
-            return True
-        return False
-
-    def motion(self, moving, possible_fall):
-        if type(moving) is bool and type(possible_fall) is bool:
-            self.update("motion", (moving, possible_fall), possible_fall)
-            return True
-        return False
-
-    def update(self, kind, value, alert):
-        with self.lock:
-            now = monotonic()
-            previous = self.readings.get(kind)
-            self.readings[kind] = (now, value, alert)
-            if alert and (not previous or not previous[2] or now - previous[0] > 3):
-                self.alerts[kind] = now
-
-    def get(self, kind):
-        with self.lock:
-            reading = self.readings.get(kind)
-        return reading[1] if reading and monotonic() - reading[0] <= 3 else None
-
-    def active_alerts(self):
-        with self.lock:
-            return {kind: timestamp for kind, timestamp in self.alerts.items()
-                    if self.readings[kind][2] and monotonic() - self.readings[kind][0] <= 3}
+    llm_ms: int | None = None
 
 
 def strings(value):
@@ -110,9 +93,51 @@ class Assistant:
     def router(self):
         return self.runtime.agent(TOOLS)
 
-    def respond(self, text, confidence):
+    def respond(self, text, confidence, mode="awareness", previous=""):
         with self.lock:
+            if mode == "communication":
+                draft = communication_draft(text, self.vision.stable(confidence), previous)
+                return Response(confirmation=draft) if draft else Response("Please name the item or tell me what you want to say.")
             return self.route(text, confidence)
+
+    def reconstruct_communication(self, qwen, prompt_builder, text, confidence,
+                                  recent=None, pending_clarification="", previous_draft=""):
+        """LYS-inspired speech reconstruction using local Qwen3.5-0.8B and live context."""
+        stable = self.vision.stable(confidence)
+        distance = self.sensors.get("distance")
+        motion = self.sensors.get("motion")
+        system_prompt = prompt_builder.build_system_prompt(
+            "communication", clarifying=bool(pending_clarification)
+        )
+        context_json = prompt_builder.build_context(
+            "communication",
+            text,
+            objects=stable,
+            distance_mm=distance if any(w in text.lower() for w in ("far", "close", "near", "distance")) else None,
+            motion=motion if any(w in text.lower() for w in ("fall", "hurt", "pain", "help")) else None,
+            recent=recent if (pending_clarification or previous_draft) else None,
+            pending_clarification=pending_clarification,
+            previous_draft=previous_draft,
+        )
+        fallback = communication_draft(text, stable, previous_draft)
+        started = perf_counter()
+        try:
+            raw = qwen.complete(system_prompt, context_json, max_tokens=96, temperature=0.2)
+            llm_ms = round((perf_counter() - started) * 1000)
+            parsed = parse_lys_json(raw, fallback_text=fallback)
+        except (OSError, RuntimeError, TypeError, ValueError) as error:
+            LOG.warning("Qwen LYS reconstruction failed: %s", error)
+            llm_ms = round((perf_counter() - started) * 1000)
+            if fallback:
+                parsed = {"action": "propose", "message": fallback, "requires_confirmation": True}
+            else:
+                parsed = {"action": "retry", "message": "Could you repeat that?", "requires_confirmation": False}
+        action = parsed["action"]
+        if action == "propose":
+            return Response(confirmation=parsed["message"], llm_ms=llm_ms)
+        if action == "clarify":
+            return Response(clarification=parsed["message"], llm_ms=llm_ms)
+        return Response(text=parsed["message"], llm_ms=llm_ms)
 
     def route(self, text, confidence):
         # Hold the camera frame from request time while the model routes the question.

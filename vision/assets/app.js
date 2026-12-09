@@ -120,7 +120,10 @@ cameraButton.addEventListener('click', async () => {
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia) {
-    status.textContent = 'Open this page at http://localhost:7000 to use your camera.';
+    const httpsUrl = `https://${location.hostname}:8443${location.pathname}`;
+    status.innerHTML = location.protocol === 'http:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1'
+      ? `Camera requires HTTPS on network devices. Open <a href="${httpsUrl}">${httpsUrl}</a>`
+      : 'Open this page on localhost or HTTPS (port 8443) to use your camera.';
     return;
   }
 
@@ -150,3 +153,8 @@ cameraButton.addEventListener('click', async () => {
 });
 
 window.addEventListener('pagehide', () => stopCamera());
+
+if (location.protocol === 'http:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+  const httpsUrl = `https://${location.hostname}:8443${location.pathname}`;
+  status.innerHTML = `Network HTTP blocks camera/mic. Open <a href="${httpsUrl}">${httpsUrl}</a>`;
+}

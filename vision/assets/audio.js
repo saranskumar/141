@@ -4,6 +4,8 @@ const micStatus = element('mic-status');
 const microphone = element('microphone');
 const transcript = element('transcript');
 const auto = element('auto-announce');
+const autoVad = element('auto-vad');
+const appMode = element('app-mode');
 const mute = element('mute');
 
 let socket;
@@ -20,10 +22,17 @@ function send(message) {
 }
 
 function settings() {
-  send({ type: 'settings', auto: auto.checked, muted,
+  send({
+    type: 'settings',
+    mode: appMode.value,
+    auto: auto.checked,
+    auto_vad: autoVad.checked,
+    muted,
+    assistant_model: element('assistant-model').value,
     speed: element('speech-speed').valueAsNumber,
     volume: element('speech-volume').valueAsNumber,
-    confidence: element('speech-confidence').valueAsNumber });
+    confidence: element('speech-confidence').valueAsNumber,
+  });
 }
 
 function releaseCapture(status = 'Microphone off') {
@@ -44,7 +53,7 @@ function acknowledge(playback) {
   if (speech !== playback) return;
   speech = undefined;
   send({ type: 'played', sequence: playback.sequence });
-  audioStatus.textContent = 'Audio connected';
+  audioStatus.textContent = 'Audio connected (Local UNO Q)';
 }
 
 function stopPlayback() {
@@ -86,9 +95,10 @@ function receive({ data }) {
     return;
   }
   const message = JSON.parse(data);
+  window.dispatchEvent(new CustomEvent('141-message', {detail: message}));
   switch (message.type) {
     case 'ready':
-      audioStatus.textContent = 'Audio connected';
+      audioStatus.textContent = 'Audio connected (Local UNO Q)';
       break;
     case 'listening':
       if (!capture) {
@@ -99,25 +109,38 @@ function receive({ data }) {
       capture.phase = 'listening';
       microphone.textContent = 'Stop microphone';
       microphone.disabled = false;
-      micStatus.textContent = 'Listening';
+      micStatus.textContent = autoVad.checked ? 'Listening (auto-VAD)' : 'Listening';
       micStatus.dataset.listening = 'true';
       break;
     case 'partial':
-      transcript.textContent = message.text || '—';
+      if (message.text) micStatus.textContent = message.text;
       break;
-    case 'final':
+    case 'final': {
       transcript.textContent = message.text || 'No speech recognized.';
       element('stt-ms').textContent = `${message.ms} ms`;
-      releaseCapture();
+      const d = message.diagnostics;
+      element('audio-diag').textContent = d
+        ? `${d.duration_ms} ms · RMS ${d.rms_dbfs} dBFS · Peak ${d.peak_dbfs} dBFS${d.warning ? ' · ' + d.warning : ''}`
+        : '';
+      releaseCapture(message.text ? 'Processing with Qwen…' : 'Microphone off');
       break;
+    }
     case 'speech':
       metadata = message;
       element('tts-ms').textContent = `${message.ms} ms`;
       element('response').textContent = message.text;
       break;
     case 'confirmation':
-      element('draft').textContent = message.text;
+      element('draft').value = message.text || '';
       element('confirmation').hidden = !message.text;
+      if (message.text) {
+        element('response').textContent = 'Proposed sentence ready for confirmation.';
+        micStatus.textContent = 'Awaiting confirmation';
+      }
+      break;
+    case 'clarification':
+      element('clarification-box').textContent = message.text ? `Clarification: ${message.text}` : '';
+      element('clarification-box').hidden = !message.text;
       break;
     case 'vision_details':
       element('visual-json').textContent = JSON.stringify(message.result, null, 2);
@@ -125,10 +148,46 @@ function receive({ data }) {
       break;
     case 'safety_alert':
       element('safety-alert').textContent = message.text;
-      element('safety-alert').hidden = false;
+      element('safety-alert').hidden = !message.text;
       break;
+    case 'audio_routing': {
+      const actual = (message.actual_destinations || []).join(' + ') || 'none';
+      const elRouting = element('routing-status');
+      if (elRouting) {
+        elRouting.textContent = `Requested: ${message.requested_mode} · Active: ${actual}${message.notice ? ' · ' + message.notice : ''}`;
+      }
+      break;
+    }
+    case 'bt_playback': {
+      const elLat = element('diag-bt-lat');
+      if (elLat) elLat.textContent = `${message.ms} ms`;
+      break;
+    }
     case 'response':
       element('response').textContent = message.text;
+      micStatus.textContent = 'Microphone off';
+      break;
+    case 'llm_start':
+      element('response').textContent = '';
+      element('llm-ttft').textContent = '…';
+      element('llm-total').textContent = '…';
+      break;
+    case 'llm_chunk':
+      element('response').textContent += message.text;
+      break;
+    case 'llm_done': {
+      if (message.text && appMode.value !== 'communication') {
+        element('response').textContent = message.text;
+      }
+      const ttft = message.ttft_ms == null ? '—' : `${message.ttft_ms} ms`;
+      const tps = message.tokens_per_second == null ? '' : ` · ${message.tokens_per_second} tok/s`;
+      element('llm-ttft').textContent = `${ttft}${tps}`;
+      element('llm-total').textContent = message.total_ms == null ? '—' : `${message.total_ms} ms`;
+      micStatus.textContent = 'Microphone off';
+      break;
+    }
+    case 'latency_total':
+      element('total-ms').textContent = `${message.total_ms} ms`;
       break;
     case 'stop_audio':
       stopPlayback();
@@ -142,13 +201,21 @@ function receive({ data }) {
     case 'resources':
       element('cpu').textContent = `${message.cpu_percent}%`;
       element('ram').textContent = `${message.ram_used_mib} / ${message.ram_total_mib} MiB`;
+      if (message.sensors) {
+        element('sensor-status').textContent =
+          `ToF: ${message.sensors.tof ? 'Active' : 'Unavailable'} · IMU: ${message.sensors.imu ? 'Active' : 'Unavailable'}`;
+      }
       break;
   }
 }
 
-async function connect() {
-  context ??= new AudioContext();
-  await context.resume();
+let leaving = false;
+let retry;
+async function connect(enablePlayback = true) {
+  if (enablePlayback) {
+    context ??= new AudioContext();
+    void context.resume().catch(() => {});
+  }
   if (socket?.readyState === WebSocket.OPEN) return;
   if (connection) return connection;
   audioStatus.textContent = 'Connecting to UNO Q…';
@@ -170,7 +237,8 @@ async function connect() {
       stopPlayback();
       metadata = undefined;
       releaseCapture();
-      audioStatus.textContent = 'Audio disconnected. Use an audio control to reconnect.';
+      audioStatus.textContent = 'Reconnecting to UNO Q…';
+      if (!leaving) retry = setTimeout(() => void connect(false).catch(() => {}), 2500);
       reject(new Error('Could not connect audio to UNO Q.'));
     }, { once: true });
   }).finally(() => { connection = undefined; });
@@ -183,7 +251,10 @@ async function startListening() {
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia) {
-    micStatus.textContent = 'Open this app on localhost or HTTPS to use a microphone.';
+    const httpsUrl = `https://${location.hostname}:8443${location.pathname}`;
+    micStatus.innerHTML = location.protocol === 'http:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1'
+      ? `Microphone requires HTTPS. Open <a href="${httpsUrl}">${httpsUrl}</a>`
+      : 'Open this app on localhost or HTTPS (port 8443) to use a microphone.';
     return;
   }
   microphone.disabled = true;
@@ -232,7 +303,8 @@ async function startListening() {
       releaseCapture('Microphone disconnected.');
     });
     transcript.textContent = '—';
-    micStatus.textContent = 'Starting Whistle on UNO Q…';
+    element('audio-diag').textContent = '';
+    micStatus.textContent = 'Loading Whisper Small Q5_1 on UNO Q…';
     send({ type: 'listen' });
   } catch (error) {
     if (capture === current) releaseCapture(`Microphone unavailable. ${error.message}`);
@@ -246,7 +318,7 @@ microphone.addEventListener('click', () => {
   }
   capture.phase = 'finishing';
   microphone.disabled = true;
-  micStatus.textContent = 'Transcribing…';
+  micStatus.textContent = 'Transcribing with Whisper Small…';
   micStatus.dataset.listening = 'false';
   capture.node.port.postMessage('flush');
   capture.timer = setTimeout(() => {
@@ -270,14 +342,25 @@ element('speech-form').addEventListener('submit', event => {
 });
 element('ask-form').addEventListener('submit', event => {
   event.preventDefault();
+  const text = element('ask-text').value;
+  transcript.textContent = text;
   element('response').textContent = 'Working on UNO Q…';
+  element('llm-ttft').textContent = '—';
+  element('llm-total').textContent = '—';
+  element('total-ms').textContent = '—';
   element('visual-details').hidden = true;
-  void sendAfterConnecting({ type: 'ask', text: element('ask-text').value });
+  void sendAfterConnecting({ type: 'ask', text,
+    include_image: element('assistant-model').value === 'qwen' && element('qwen-image').checked });
 });
-element('confirm-speech').addEventListener('click', () => void sendAfterConnecting({ type: 'confirm', approved: true }));
+element('confirm-speech').addEventListener('click', () =>
+  void sendAfterConnecting({ type: 'confirm', approved: true, edited_text: element('draft').value }));
+element('regenerate-speech').addEventListener('click', () => {
+  element('response').textContent = 'Regenerating proposal…';
+  void sendAfterConnecting({ type: 'regenerate' });
+});
 element('discard-speech').addEventListener('click', () => {
   send({ type: 'confirm', approved: false });
-  element('response').textContent = 'Draft discarded.';
+  element('response').textContent = 'Draft rejected.';
 });
 element('repeat').addEventListener('click', () => void sendAfterConnecting({ type: 'repeat' }));
 element('stop-speech').addEventListener('click', () => {
@@ -290,9 +373,6 @@ mute.addEventListener('click', () => {
   mute.textContent = muted ? 'Unmute' : 'Mute';
   settings();
   if (muted) stopPlayback();
-  else void sendAfterConnecting({ type: 'settings', auto: auto.checked, muted,
-    speed: element('speech-speed').valueAsNumber, volume: element('speech-volume').valueAsNumber,
-    confidence: element('speech-confidence').valueAsNumber });
 });
 auto.addEventListener('change', async () => {
   try {
@@ -303,10 +383,16 @@ auto.addEventListener('change', async () => {
     audioStatus.textContent = error.message;
   }
 });
-for (const id of ['speech-speed', 'speech-volume', 'speech-confidence']) {
+appMode.addEventListener('change', async () => {
+  settings();
+});
+for (const id of ['speech-speed', 'speech-volume', 'speech-confidence', 'assistant-model', 'auto-vad']) {
   element(id).addEventListener('change', settings);
 }
+void connect(false).catch(() => {});
 window.addEventListener('pagehide', () => {
+  leaving = true;
+  clearTimeout(retry);
   releaseCapture();
   stopPlayback();
   socket?.close();
