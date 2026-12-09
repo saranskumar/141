@@ -11,6 +11,8 @@ from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 from audio import AudioService
+from audio_output import AudioOutputManager
+from bluetooth_routes import install as install_bluetooth
 from diagnostics import install as install_diagnostics
 from assistant import Assistant
 from cactus_runtime import CactusRuntime
@@ -30,7 +32,8 @@ runtime = CactusRuntime()
 sensors = SensorContext()
 assistant = Assistant(runtime, vision, sensors)
 qwen = QwenRuntime()
-audio = AudioService(vision, runtime, assistant, sensors, qwen)
+output_manager = AudioOutputManager()
+audio = AudioService(vision, runtime, assistant, sensors, qwen, output_manager=output_manager)
 telegram = TelegramNotifier(sensors=sensors, bridge=Bridge)
 
 try:
@@ -90,4 +93,5 @@ async def detect_frame(request: Request) -> dict:
 ui.expose_api("POST", "/api/detect", detect_frame)
 ui.app.add_api_websocket_route("/ws/audio", audio.connect)
 install_diagnostics(ui, audio, assistant, vision, sensors, qwen)
+install_bluetooth(ui, output_manager)
 App.run()

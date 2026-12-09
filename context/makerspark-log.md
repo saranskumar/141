@@ -31,3 +31,7 @@
 ## 2026-12-09T14:12:00+05:30 — Antigravity / Gemini 4 Hydrogen
 - **Summary**: Added [uno-q-hardware-telegram.md](file:///d:/WORK/hackathon/makerspark/docs/uno-q-hardware-telegram.md) and updated [141-complete-reference.md](file:///d:/WORK/hackathon/makerspark/141-complete-reference.md) with UNO Q migration wiring (`D20`/`D21`, `D8`/`D9`), 3.3V safety checklist, Bridge RPC contract, and Telegram bot documentation.
 - **Open next steps**: Commit and push to `origin` and push `vision/` to UNO Q via `adb`.
+
+## 2026-12-09T14:50:00+05:30 — Antigravity / Gemini 4 Hydrogen
+- **Summary**: Expanded [141-complete-reference.md](file:///d:/WORK/hackathon/makerspark/141-complete-reference.md) with full technical details from `audio_output.py`, `pcm-worklet.js`, `app.js`, `workspace.js`, `bluetooth.js`, `sketch.ino`, `telegram_notifier.py`, and all setup/network scripts.
+- **Open next steps**: Commit/push updated report if desired, and run on-device UNO Q hardware + browser verification.
