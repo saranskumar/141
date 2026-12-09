@@ -5,8 +5,8 @@ from urllib.parse import urlsplit
 
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from context import Announcements, BoardResources, answer, describe, interpret
-from recognition import MAX_AUDIO_BYTES, Recognition, load_model
+from context import Announcements, BoardResources, describe, interpret
+from recognition import MAX_AUDIO_BYTES, Recognition
 from speech import Priority, SpeechQueue, Utterance
 
 
@@ -15,17 +15,21 @@ def setting(value, minimum, maximum, default):
 
 
 class AudioService:
-    def __init__(self, vision):
+    def __init__(self, vision, runtime, assistant, sensors):
         self.vision = vision
-        self.model_lock = asyncio.Lock()
-        self.model = None
+        self.runtime = runtime
+        self.assistant = assistant
+        self.sensors = sensors
+        self.microphone_lock = asyncio.Lock()
         self.clients = 0
 
     async def recognizer(self):
-        async with self.model_lock:
-            if self.model is None:
-                self.model = await asyncio.to_thread(load_model)
-        return await asyncio.to_thread(Recognition, self.model)
+        await self.microphone_lock.acquire()
+        try:
+            return await asyncio.to_thread(lambda: Recognition(self.runtime.whistle))
+        except BaseException:
+            self.microphone_lock.release()
+            raise
 
     async def connect(self, websocket: WebSocket):
         origin = websocket.headers.get("origin")
@@ -59,6 +63,8 @@ class AudioSession:
         self.speed = 160
         self.volume = 85
         self.confidence = 60
+        self.draft = ""
+        self.alerts_seen = {}
 
     async def send(self, kind, **fields):
         async with self.send_lock:
@@ -81,16 +87,55 @@ class AudioSession:
     async def finish_listening(self):
         if self.recognizer is None:
             return
-        text, milliseconds = await asyncio.to_thread(self.recognizer.finish)
-        self.recognizer = None
-        await self.send("final", text=text, ms=milliseconds)
-        command, target = interpret(text)
+        try:
+            text, milliseconds = await asyncio.to_thread(self.recognizer.finish)
+            await self.send("final", text=text, ms=milliseconds)
+        except (OSError, RuntimeError, ValueError) as error:
+            await self.send("listen_error", message=f"Whistle could not finish the transcript. {error}")
+            return
+        finally:
+            await self.release_microphone()
         if text:
-            if command in {"stop", "repeat"}:
-                await self.control({"type": command})
-            else:
-                await self.speak(answer(command, target, self.service.vision.stable(self.confidence)))
+            await self.ask(text)
+
+    async def release_microphone(self):
+        recognizer, self.recognizer = self.recognizer, None
+        if recognizer is not None:
+            try:
+                await asyncio.to_thread(recognizer.close)
+            except RuntimeError as error:
+                if "cannot schedule new futures after shutdown" not in str(error):
+                    raise
+                recognizer.close()
+            finally:
+                self.service.microphone_lock.release()
         self.queue.set_listening(False)
+
+    async def ask(self, text):
+        command, _ = interpret(text)
+        if command in {"stop", "repeat"}:
+            await self.control({"type": command})
+            return
+        if self.draft:
+            decision = text.lower().strip(" .!?")
+            if decision in {"yes", "confirm", "yes speak it", "no", "discard", "cancel"}:
+                await self.choose_draft(decision in {"yes", "confirm", "yes speak it"})
+                return
+            await self.choose_draft(False)
+        result = await asyncio.to_thread(self.service.assistant.respond, text, self.confidence)
+        if result.vision is not None:
+            await self.send("vision_details", result=result.vision)
+        if result.confirmation:
+            self.draft = result.confirmation
+            await self.send("confirmation", text=self.draft)
+        elif result.text:
+            await self.speak(result.text)
+
+    async def choose_draft(self, approved):
+        draft, self.draft = self.draft, ""
+        await self.send("confirmation", text="")
+        if approved and draft:
+            await self.speak(draft)
 
     async def control(self, message):
         kind = message.get("type")
@@ -100,20 +145,28 @@ class AudioSession:
             if self.queue.playing or monotonic() - self.last_playback < 0.35:
                 await self.send("listen_error", message="Please wait for playback to finish or press Stop.")
                 return
+            if self.service.microphone_lock.locked():
+                await self.send("listen_error", message="Whistle is listening in another session.")
+                return
             self.queue.set_listening(True)
             try:
                 self.recognizer = await self.service.recognizer()
             except (ImportError, OSError, RuntimeError, ValueError):
                 self.queue.set_listening(False)
-                await self.send("listen_error", message="Vosk could not load. Check the UNO Q audio setup.")
+                await self.send("listen_error", message="Whistle could not load. Check the local Cactus files on UNO Q.")
                 return
             self.partial = ""
             await self.send("listening")
         elif kind == "finish":
             await self.finish_listening()
         elif kind == "cancel_listen":
-            self.recognizer = None
-            self.queue.set_listening(False)
+            await self.release_microphone()
+        elif kind == "ask":
+            text = message.get("text")
+            if isinstance(text, str) and 0 < len(text.strip()) <= 240:
+                await self.ask(text.strip())
+        elif kind == "confirm":
+            await self.choose_draft(message.get("approved") is True)
         elif kind == "settings":
             self.auto = message.get("auto") is True
             self.speed = setting(message.get("speed"), 100, 260, 160)
@@ -163,10 +216,14 @@ class AudioSession:
                 continue
             if len(pcm) > 3200 or len(pcm) % 2:
                 await self.send("listen_error", message="Invalid PCM16 microphone frame.")
-                self.recognizer = None
-                self.queue.set_listening(False)
+                await self.release_microphone()
                 continue
-            text = await asyncio.to_thread(self.recognizer.append, pcm)
+            try:
+                text = await asyncio.to_thread(self.recognizer.append, pcm)
+            except (OSError, RuntimeError, ValueError) as error:
+                await self.send("listen_error", message=f"Whistle could not process that audio. {error}")
+                await self.release_microphone()
+                continue
             if text != self.partial:
                 self.partial = text
                 await self.send("partial", text=text)
@@ -181,6 +238,13 @@ class AudioSession:
             if now >= next_metrics:
                 await self.send("resources", **resources.read())
                 next_metrics = now + 3
+            for kind, timestamp in self.service.sensors.active_alerts().items():
+                if timestamp != self.alerts_seen.get(kind):
+                    self.alerts_seen[kind] = timestamp
+                    text, priority = ("Possible fall detected. Are you okay?", Priority.FALL) if kind == "motion" else (
+                        "Caution. The distance sensor reports a very close obstacle.", Priority.PROXIMITY)
+                    await self.send("safety_alert", text=text)
+                    self.queue.enqueue(self.utterance(text, priority))
             if self.auto and not self.queue.muted:
                 objects = self.service.vision.stable(self.confidence) or []
                 new = self.announcements.candidates(objects)
@@ -199,3 +263,4 @@ class AudioSession:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await self.release_microphone()

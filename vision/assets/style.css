@@ -57,6 +57,9 @@ li span:first-child { text-transform: capitalize; }
 #mic-status { margin-left: .45rem; color: #b2c3b8; }
 #mic-status[data-listening="true"] { color: #b9edca; font-weight: 700; }
 #mute[aria-pressed="true"] { background: #34493d; color: #edf2ee; }
+#confirmation, #visual-details { margin-top: 1rem; }
+#visual-json { max-height: 18rem; overflow: auto; }
+#safety-alert { color: #ffd2ad; font-weight: 700; }
 
 @media (max-width: 680px) {
   main { margin-block: 1.5rem; }

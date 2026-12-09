@@ -1,1 +1,1 @@
-vosk==0.3.45
+cactus-compute==4.3.1

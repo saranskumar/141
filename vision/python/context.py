@@ -22,8 +22,9 @@ class VisionContext:
         self.lock = Lock()
         self.previous = (0, {})
         self.current = (0, {})
+        self.frame = (0, None)
 
-    def update(self, detections, width):
+    def update(self, detections, width, frame=None):
         objects = {}
         for item in detections:
             left, _, right, _ = item["bounding_box_xyxy"]
@@ -32,7 +33,15 @@ class VisionContext:
             key = (item["class_name"], position)
             objects[key] = max(objects.get(key, 0), float(item["confidence"]))
         with self.lock:
-            self.previous, self.current = self.current, (monotonic(), objects)
+            now = monotonic()
+            self.previous, self.current = self.current, (now, objects)
+            if frame is not None:
+                self.frame = now, frame
+
+    def latest_frame(self):
+        with self.lock:
+            timestamp, frame = self.frame
+        return frame if monotonic() - timestamp <= FRESH_SECONDS else None
 
     def stable(self, threshold):
         with self.lock:

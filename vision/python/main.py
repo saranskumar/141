@@ -1,15 +1,18 @@
 import io
+import logging
 from threading import Lock
 from time import perf_counter
 
 from arduino.app_bricks.object_detection import ObjectDetection
 from arduino.app_bricks.web_ui import WebUI
-from arduino.app_utils import App
+from arduino.app_utils import App, Bridge
 from fastapi import HTTPException, Request
 from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 from audio import AudioService
+from assistant import Assistant, SensorContext
+from cactus_runtime import CactusRuntime
 from context import VisionContext
 
 
@@ -19,7 +22,15 @@ detector = ObjectDetection()
 inference_lock = Lock()
 ui = WebUI()
 vision = VisionContext()
-audio = AudioService(vision)
+runtime = CactusRuntime()
+sensors = SensorContext()
+assistant = Assistant(runtime, vision, sensors)
+audio = AudioService(vision, runtime, assistant, sensors)
+
+try:
+    sensors.register(Bridge)
+except (OSError, RuntimeError, ValueError) as error:
+    logging.warning("Arduino Bridge sensor callbacks unavailable: %s", error)
 
 
 def detect(frame: bytearray) -> dict:
@@ -38,10 +49,11 @@ def detect(frame: bytearray) -> dict:
         raise HTTPException(429, "UNO Q is still processing a frame.")
     try:
         start = perf_counter()
-        results = detector.detect(bytes(frame), image_type="jpeg", confidence=0.5)
+        jpeg = bytes(frame)
+        results = detector.detect(jpeg, image_type="jpeg", confidence=0.5)
         inference_ms = round((perf_counter() - start) * 1000)
         if results is not None:
-            vision.update(results["detection"], width)
+            vision.update(results["detection"], width, jpeg)
     finally:
         inference_lock.release()
 

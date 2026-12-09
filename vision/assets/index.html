@@ -18,6 +18,7 @@
       <button id="camera" type="button">Start camera</button>
     </header>
     <p id="status" role="status">Camera off</p>
+    <p id="safety-alert" role="alert" hidden></p>
     <div class="layout">
       <section aria-labelledby="output-title">
         <h2 id="output-title">Detection feed</h2>
@@ -45,6 +46,25 @@
           <p id="transcript">—</p>
           <h3>Assistant response</h3>
           <p id="response" aria-live="polite">—</p>
+          <form id="ask-form">
+            <label for="ask-text">Ask 141</label>
+            <div class="speech-input">
+              <input id="ask-text" required maxlength="240" placeholder="Describe the scene">
+              <button type="submit">Ask</button>
+            </div>
+          </form>
+          <div id="confirmation" hidden>
+            <h3>Speak this message?</h3>
+            <p id="draft" aria-live="polite"></p>
+            <div class="audio-controls">
+              <button id="confirm-speech" type="button">Confirm</button>
+              <button id="discard-speech" type="button">Discard</button>
+            </div>
+          </div>
+          <details id="visual-details" hidden>
+            <summary>Mirage observations</summary>
+            <pre id="visual-json"></pre>
+          </details>
         </div>
         <div>
           <form id="speech-form">

@@ -115,6 +115,18 @@ function receive({ data }) {
       element('tts-ms').textContent = `${message.ms} ms`;
       element('response').textContent = message.text;
       break;
+    case 'confirmation':
+      element('draft').textContent = message.text;
+      element('confirmation').hidden = !message.text;
+      break;
+    case 'vision_details':
+      element('visual-json').textContent = JSON.stringify(message.result, null, 2);
+      element('visual-details').hidden = false;
+      break;
+    case 'safety_alert':
+      element('safety-alert').textContent = message.text;
+      element('safety-alert').hidden = false;
+      break;
     case 'response':
       element('response').textContent = message.text;
       break;
@@ -220,7 +232,7 @@ async function startListening() {
       releaseCapture('Microphone disconnected.');
     });
     transcript.textContent = '—';
-    micStatus.textContent = 'Starting Vosk on UNO Q…';
+    micStatus.textContent = 'Starting Whistle on UNO Q…';
     send({ type: 'listen' });
   } catch (error) {
     if (capture === current) releaseCapture(`Microphone unavailable. ${error.message}`);
@@ -255,6 +267,17 @@ async function sendAfterConnecting(message) {
 element('speech-form').addEventListener('submit', event => {
   event.preventDefault();
   void sendAfterConnecting({ type: 'speak', text: element('speech-text').value });
+});
+element('ask-form').addEventListener('submit', event => {
+  event.preventDefault();
+  element('response').textContent = 'Working on UNO Q…';
+  element('visual-details').hidden = true;
+  void sendAfterConnecting({ type: 'ask', text: element('ask-text').value });
+});
+element('confirm-speech').addEventListener('click', () => void sendAfterConnecting({ type: 'confirm', approved: true }));
+element('discard-speech').addEventListener('click', () => {
+  send({ type: 'confirm', approved: false });
+  element('response').textContent = 'Draft discarded.';
 });
 element('repeat').addEventListener('click', () => void sendAfterConnecting({ type: 'repeat' }));
 element('stop-speech').addEventListener('click', () => {
